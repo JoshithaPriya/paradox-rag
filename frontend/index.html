@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Paradox RAG Assistant</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    body {
+      background: #f3f4f6;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 800px;
+      background: #ffffff;
+      border-radius: 16px;
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.18);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      padding: 16px 20px;
+      background: #0f172a;
+      color: #e5e7eb;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+    }
+
+    header span.badge {
+      font-size: 0.75rem;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid #38bdf8;
+      color: #bae6fd;
+    }
+
+    .chat-container {
+      padding: 16px 20px 8px;
+      height: 420px;
+      overflow-y: auto;
+      background: #f9fafb;
+    }
+
+    .message-row {
+      margin-bottom: 12px;
+      display: flex;
+    }
+
+    .message-row.user {
+      justify-content: flex-end;
+    }
+
+    .message-row.assistant {
+      justify-content: flex-start;
+    }
+
+    .bubble {
+      max-width: 80%;
+      padding: 10px 12px;
+      border-radius: 14px;
+      font-size: 0.95rem;
+      line-height: 1.4;
+      white-space: pre-wrap;
+      word-wrap: break-word;
+    }
+
+    .user .bubble {
+      background: #2563eb;
+      color: #f9fafb;
+      border-bottom-right-radius: 4px;
+    }
+
+    .assistant .bubble {
+      background: #e5e7eb;
+      color: #111827;
+      border-bottom-left-radius: 4px;
+    }
+
+    .sources {
+      margin-top: 6px;
+      font-size: 0.8rem;
+      color: #4b5563;
+    }
+
+    .sources-title {
+      font-weight: 600;
+      margin-bottom: 2px;
+    }
+
+    .sources a {
+      color: #2563eb;
+      text-decoration: none;
+    }
+
+    .sources a:hover {
+      text-decoration: underline;
+    }
+
+    .status-bar {
+      min-height: 22px;
+      padding: 0 20px 6px;
+      font-size: 0.8rem;
+      color: #6b7280;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .status-bar span.error {
+      color: #b91c1c;
+    }
+
+    form.input-bar {
+      border-top: 1px solid #e5e7eb;
+      padding: 10px 12px 14px;
+      display: flex;
+      gap: 8px;
+      background: #f9fafb;
+    }
+
+    form.input-bar input {
+      flex: 1;
+      padding: 9px 11px;
+      border-radius: 999px;
+      border: 1px solid #d1d5db;
+      font-size: 0.95rem;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    form.input-bar input:focus {
+      border-color: #2563eb;
+      box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.35);
+    }
+
+    form.input-bar button {
+      padding: 9px 18px;
+      border-radius: 999px;
+      border: none;
+      background: #2563eb;
+      color: #f9fafb;
+      font-size: 0.95rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.05s;
+    }
+
+    form.input-bar button:hover {
+      background: #1d4ed8;
+    }
+
+    form.input-bar button:active {
+      transform: translateY(1px);
+    }
+
+    form.input-bar button:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+    }
+
+    @media (max-width: 640px) {
+      .app {
+        height: 100%;
+      }
+      .chat-container {
+        height: 55vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <h1>Paradox RAG Assistant</h1>
+      <span class="badge">IITM BS • RAG demo</span>
+    </header>
+
+    <main id="chat" class="chat-container">
+      <!-- Messages will be appended here -->
+    </main>
+
+    <div class="status-bar">
+      <span id="status-text">Ask anything about the reading club forum ✨</span>
+      <span id="error-text" class="error"></span>
+    </div>
+
+    <form class="input-bar" onsubmit="handleSubmit(event)">
+      <input
+        id="questionInput"
+        type="text"
+        placeholder="Ask question"
+        autocomplete="off"
+      />
+      <button type="submit" id="askBtn">Ask</button>
+    </form>
+  </div>
+
+  <script>
+    const API_URL = "http://127.0.0.1:8000/ask"; // backend URL
+
+    const chatEl = document.getElementById("chat");
+    const inputEl = document.getElementById("questionInput");
+    const statusEl = document.getElementById("status-text");
+    const errorEl = document.getElementById("error-text");
+    const askBtn = document.getElementById("askBtn");
+
+    function addMessage(role, text, contexts = []) {
+      const row = document.createElement("div");
+      row.className = `message-row ${role}`;
+
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      bubble.textContent = text;
+
+      // If assistant and there are sources, add below the bubble
+      if (role === "assistant" && contexts.length > 0) {
+        const sourcesDiv = document.createElement("div");
+        sourcesDiv.className = "sources";
+
+        const title = document.createElement("div");
+        title.className = "sources-title";
+        title.textContent = "Sources:";
+        sourcesDiv.appendChild(title);
+
+        contexts.forEach((c, idx) => {
+          const link = document.createElement("a");
+          link.href = c.url;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = `[${idx + 1}] ${c.topic_title}`;
+          sourcesDiv.appendChild(link);
+          sourcesDiv.appendChild(document.createElement("br"));
+        });
+
+        bubble.appendChild(document.createElement("br"));
+        bubble.appendChild(document.createElement("br"));
+        bubble.appendChild(sourcesDiv);
+      }
+
+      row.appendChild(bubble);
+      chatEl.appendChild(row);
+
+      // scroll to bottom
+      chatEl.scrollTop = chatEl.scrollHeight;
+    }
+
+    async function handleSubmit(event) {
+      event.preventDefault();
+      const question = inputEl.value.trim();
+      if (!question) return;
+
+      errorEl.textContent = "";
+      addMessage("user", question);
+      inputEl.value = "";
+      inputEl.focus();
+
+      askBtn.disabled = true;
+      statusEl.textContent = "Thinking…";
+
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ question }),
+        });
+
+        if (!res.ok) {
+          throw new Error("Server error: " + res.status);
+        }
+
+        const data = await res.json();
+        const answer = data.answer || "(no answer)";
+        const contexts = Array.isArray(data.contexts) ? data.contexts : [];
+        addMessage("assistant", answer, contexts);
+        statusEl.textContent = "Ready.";
+      } catch (err) {
+        console.error(err);
+        errorEl.textContent = "Failed to reach backend. Check if FastAPI is running.";
+        statusEl.textContent = "Error.";
+      } finally {
+        askBtn.disabled = false;
+      }
+    }
+
+    // Optional: send question on Enter
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        handleSubmit(e);
+      }
+    });
+  </script>
+</body>
+</html>
